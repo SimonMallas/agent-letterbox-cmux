@@ -27,7 +27,7 @@ def chomp(raw):
     return raw
 
 
-def fields(path):
+def fields(path, unusual=None):
     """Match first-field two-fence semantics, never infer values from bodies."""
     values = {}
     fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
@@ -36,9 +36,13 @@ def fields(path):
         raise OSError('not a regular file')
     with os.fdopen(fd, 'rb') as stream:
         first = stream.readline()
+        if unusual is not None and b'\0' in first:
+            unusual['nul'] = True
         if chomp(first) != b'---':
             return None
         for raw in stream:
+            if unusual is not None and b'\0' in raw:
+                unusual['nul'] = True
             line = chomp(raw)
             if line == b'---':
                 return values
@@ -54,6 +58,14 @@ def owning_box(path):
     return os.path.dirname(os.path.dirname(cleaned))
 
 
+def path_state(path):
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
     # A bad mark exits 1. Returning 3 here would let the shell print letters.
     format_gate.check(box)
@@ -61,17 +73,21 @@ def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
     if not SAFE.fullmatch(target):
         return 3
     hits = []
+    complete = True
+    root = os.fsencode(box)
+    scanned = [(root, path_state(root))]
     # Enumerate literally: the box path may itself contain glob characters.
     # Hidden seats/files remain excluded, as with the shell's ordinary glob.
-    root = os.fsencode(box)
     for folder_name in ((b'inbox',) if scope in ('owned-inbox', 'own-inbox') else (b'inbox', b'processed')):
         with os.scandir(root) as seats:
             for seat in seats:
                 if seat.name.startswith(b'.') or (scope != 'nudge' and seat.name != os.fsencode(agent)):
                     continue
+                scanned.append((seat.path, path_state(seat.path)))
                 folder = os.path.join(root, seat.name, folder_name)
                 if not os.path.isdir(folder):
                     continue
+                scanned.append((folder, path_state(folder)))
                 with os.scandir(folder) as entries:
                     for entry in entries:
                         if entry.name.startswith(b'.') or not entry.name.endswith(b'.md'):
@@ -84,8 +100,13 @@ def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
                             return 3
                         if not entry.is_file(follow_symlinks=False):
                             continue
-                        data = fields(entry.path)
+                        scanned.append((entry.path, path_state(entry.path)))
+                        unusual = {}
+                        data = fields(entry.path, unusual)
+                        if unusual.get('nul'):
+                            complete = False
                         if data is None:
+                            complete = False
                             continue
                         ident = data.get(b'id', b'')
                         tail = ident.rsplit(b'-', 1)[-1]
@@ -94,6 +115,10 @@ def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
                             hits.append(entry.path)
                             if len(hits) > 1:
                                 return 3  # Preserve legacy ambiguity formatting and ordering.
+    if not hits:
+        if not complete or any(path_state(path) != state for path, state in scanned):
+            return 3
+        return 4
     if len(hits) != 1 or b'\n' in hits[0] or b'\r' in hits[0]:
         return 3
     sys.stdout.buffer.write(hits[0] + b'\n')

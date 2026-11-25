@@ -238,5 +238,148 @@ class HotPathTests(unittest.TestCase):
                          (fallback.returncode, fallback.stdout, fallback.stderr))
 
 
+    def test_complete_miss_skips_the_legacy_shell_scan(self):
+        missing = '2020-01-01T120000-alpha-request-missing-deadbeef'
+        for ref in (missing, 'deadbeef'):
+            result = self.helper('resolve', self.box, ref, 'owned-inbox', 'alpha')
+            self.assertEqual((result.returncode, result.stdout), (4, ''))
+
+        ordinary = self.box / 'alpha/inbox/2020-01-01T120000-alpha-request-ordinary-cafebabe.md'
+        self.write(ordinary, '2020-01-01T120000-alpha-request-ordinary-cafebabe')
+        copy = self.work / 'miss-copy'
+        for name in ('bin', 'lib'):
+            shutil.copytree(ROOT / name, copy / name)
+        helper = copy / 'bin/letterbox'
+        source = helper.read_text()
+        needle = '    for f in "$dir"/*.md; do\n'
+        replacement = needle + '      printf legacy >> "$MISS_LEGACY"\n'
+        self.assertEqual(source.count(needle), 1)
+        helper.write_text(source.replace(needle, replacement))
+        marker = self.work / 'legacy-ran'
+        result = subprocess.run([str(copy / 'bin/letterbox'), 'read', missing],
+                                env=dict(self.env, MISS_LEGACY=str(marker)),
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(marker.exists())
+
+    def test_malformed_letter_defers_an_exact_miss(self):
+        bad = self.box / 'alpha/inbox/bad.md'
+        bad.write_bytes(b'')
+        result = self.helper('resolve', self.box, 'deadbeef', 'owned-inbox', 'alpha')
+        self.assertEqual(result.returncode, 3)
+
+    def test_a_directory_change_defers_an_exact_miss(self):
+        missing = '2020-01-01T120000-alpha-request-missing-deadbeef'
+        copy = self.work / 'miss-race-copy'
+        for name in ('bin', 'lib'):
+            shutil.copytree(ROOT / name, copy / name)
+        helper = copy / 'lib/fast/fastpath.py'
+        source = helper.read_text()
+        needle = '    if not hits:\n'
+        inject = """    with open(os.environ['MISS_RACE_ADD'], 'wb') as added:
+        added.write(b'---\\nid: 2020-01-01T120000-alpha-request-missing-deadbeef\\nfrom: alpha\\nto: beta\\ntype: request\\nrequires_ack: true\\n---\\nbody\\n')
+"""
+        self.assertEqual(source.count(needle), 1)
+        helper.write_text(source.replace(needle, inject + needle))
+        added = self.box / 'alpha/inbox' / (missing + '.md')
+        result = subprocess.run([str(copy / 'bin/letterbox'), 'read', missing],
+                                env=dict(self.env, MISS_RACE_ADD=str(added)),
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('body', result.stdout)
+
+    def test_a_new_seat_defers_a_nudge_miss(self):
+        missing = '2020-01-01T120000-alpha-request-missing-deadbeef'
+        copy = self.work / 'seat-race-copy'
+        for name in ('bin', 'lib'):
+            shutil.copytree(ROOT / name, copy / name)
+        helper = copy / 'lib/fast/fastpath.py'
+        source = helper.read_text()
+        needle = '    if not hits:\n'
+        inject = """    os.makedirs(os.path.dirname(os.environ['MISS_RACE_ADD']), exist_ok=True)
+    with open(os.environ['MISS_RACE_ADD'], 'wb') as added:
+        added.write(b'---\\nid: 2020-01-01T120000-alpha-request-missing-deadbeef\\nfrom: alpha\\nto: beta\\ntype: request\\nrequires_ack: true\\n---\\nbody\\n')
+"""
+        self.assertEqual(source.count(needle), 1)
+        helper.write_text(source.replace(needle, inject + needle))
+        added = self.box / 'gamma/inbox' / (missing + '.md')
+        result = subprocess.run([str(copy / 'bin/letterbox'), 'nudge', missing],
+                                env=dict(self.env, MISS_RACE_ADD=str(added)),
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_an_in_place_edit_defers_an_exact_miss(self):
+        missing = '2020-01-01T120000-alpha-request-missing-deadbeef'
+        original = '2020-01-01T120000-alpha-request-other-cafebabe'
+        edited = self.box / 'alpha/inbox' / (original + '.md')
+        self.write(edited, original)
+        directory_stamp = edited.parent.stat().st_mtime_ns
+
+        copy = self.work / 'in-place-copy'
+        for name in ('bin', 'lib'):
+            shutil.copytree(ROOT / name, copy / name)
+        helper = copy / 'lib/fast/fastpath.py'
+        source = helper.read_text()
+        needle = '                        data = fields(entry.path, unusual)\n'
+        inject = needle + """                        if entry.path == os.fsencode(os.environ['EDIT_IN_PLACE']):
+                            path = os.environ['EDIT_IN_PLACE']
+                            with open(path, 'rb') as stream:
+                                body = stream.read()
+                            with open(path, 'wb') as stream:
+                                stream.write(body.replace(b'2020-01-01T120000-alpha-request-other-cafebabe', b'2020-01-01T120000-alpha-request-missing-deadbeef'))
+"""
+        self.assertEqual(source.count(needle), 1)
+        helper.write_text(source.replace(needle, inject))
+        result = subprocess.run([str(copy / 'bin/letterbox'), 'read', missing],
+                                env=dict(self.env, EDIT_IN_PLACE=str(edited)),
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('body', result.stdout)
+        self.assertEqual(edited.parent.stat().st_mtime_ns, directory_stamp)
+
+    def test_a_nul_id_uses_the_legacy_reader(self):
+        ident = '2020-02-01T120000-x-nul-0000aaad'
+        path = self.box / 'alpha/inbox/nul.md'
+        path.write_bytes(b'---\nid: ' + ident.encode() + b'\0junk\nfrom: alpha\nto: beta\ntype: request\nrequires_ack: true\n---\nbody\n')
+        legacy = self.work / 'legacy-only'
+        shutil.copytree(ROOT / 'bin', legacy / 'bin')
+        unrelated = self.helper('resolve', self.box, ID, 'nudge', 'alpha')
+        self.assertEqual((unrelated.returncode, unrelated.stdout.strip()), (0, str(self.letter)))
+
+        def normalized(result):
+            return (result.returncode,
+                    result.stdout.replace(str(ROOT), '<tree>').replace(str(legacy), '<tree>'),
+                    result.stderr.replace(str(ROOT), '<tree>').replace(str(legacy), '<tree>'))
+
+        for ref in (ident, '0000aaad', '2020-02-01T120000 · 0000aaad'):
+            for scope in ('owned-inbox', 'nudge'):
+                result = self.helper('resolve', self.box, ref, scope, 'alpha')
+                self.assertEqual((result.returncode, result.stdout), (3, ''))
+            for command in ('read', 'nudge'):
+                expected = subprocess.run([str(legacy / 'bin/letterbox'), command, ref],
+                                          env=self.env, capture_output=True, text=True, timeout=20)
+                actual = self.run_cli(command, ref)
+                self.assertEqual(normalized(actual), normalized(expected))
+
+    def test_a_nul_in_the_body_does_not_affect_resolution(self):
+        ident = '2020-02-01T120000-x-body-0000aaca'
+        path = self.box / 'alpha/inbox/body.md'
+        path.write_bytes(b'---\nid: ' + ident.encode() + b'\nfrom: alpha\nto: beta\ntype: request\nrequires_ack: true\n---\nbody\0bytes\n')
+        result = self.helper('resolve', self.box, ident, 'owned-inbox', 'alpha')
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, str(path)))
+        result = self.helper('resolve', self.box, 'deadbeef', 'owned-inbox', 'alpha')
+        self.assertEqual(result.returncode, 4)
+
+    def test_a_dangling_seat_does_not_defer_a_hit(self):
+        os.symlink(self.box / 'missing-target', self.box / 'ghost')
+        for ref in (ID, '1234abcd'):
+            result = self.helper('resolve', self.box, ref, 'nudge', 'alpha')
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, str(self.letter)))
+            result = self.run_cli('nudge', ref)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.helper('resolve', self.box, 'deadbeef', 'nudge', 'alpha')
+        self.assertEqual(result.returncode, 4)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

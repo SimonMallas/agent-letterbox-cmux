@@ -350,8 +350,9 @@ resolve_action_ref() {
   case "$arg" in
     /*|./*|../*|*/*) die "use a letter id, display id, or unique token, not a path";;
   esac
-  # A unique exact ID can be resolved in a single header-only pass; any
-  # ambiguity, missing interpreter, or unsafe/unusual input uses the old path.
+  # A unique exact ID can be resolved in a single header-only pass. Status 4
+  # is a complete miss with unchanged scanned state; ambiguity or unusual
+  # input uses the old path.
   if [[ -f "$SCRIPT_DIR/../lib/fast/fastpath.py" ]] && command -v python3 >/dev/null 2>&1; then
     local fast_path fast_status=0
     fast_path="$(python3 -I -B "$SCRIPT_DIR/../lib/fast/fastpath.py" resolve "$BOX" "$arg" "$scope" "$ME")" || fast_status=$?
@@ -360,6 +361,7 @@ resolve_action_ref() {
       printf '%s/%s\n' "$parent" "$(basename "$fast_path")"
       return 0
     fi
+    [[ "$fast_status" -eq 4 ]] && return 1
     # 91 is the format gate. Callers exit 1. Status 1 is "not found", and
     # falling through would print the slow listing.
     [[ "$fast_status" -eq 1 ]] && return 91
