@@ -73,6 +73,7 @@ def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
     if not SAFE.fullmatch(target):
         return 3
     hits = []
+    damaged = set()
     complete = True
     root = os.fsencode(box)
     scanned = [(root, path_state(root))]
@@ -104,7 +105,7 @@ def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
                         unusual = {}
                         data = fields(entry.path, unusual)
                         if unusual.get('nul'):
-                            complete = False
+                            damaged.add(entry.path)
                         if data is None:
                             complete = False
                             continue
@@ -115,6 +116,7 @@ def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
                             hits.append(entry.path)
                             if len(hits) > 1:
                                 return 3  # Preserve legacy ambiguity formatting and ordering.
+    hits = [path for path in hits if path not in damaged]
     if not hits:
         if not complete or any(path_state(path) != state for path, state in scanned):
             return 3
@@ -200,7 +202,11 @@ def check(inbox, who, now, stale_secs, days, recent, malformed_style="path"):
             return 3
         if ent.is_symlink() or not ent.is_file(follow_symlinks=False):
             return 3
-        data = fields(ent.path)
+        unusual = {}
+        data = fields(ent.path, unusual)
+        if unusual.get('nul'):
+            malformed.append(ent.path)
+            continue
         if data is None:
             malformed.append(ent.path)
             continue

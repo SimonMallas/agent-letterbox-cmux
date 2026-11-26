@@ -337,29 +337,104 @@ class HotPathTests(unittest.TestCase):
         self.assertIn('body', result.stdout)
         self.assertEqual(edited.parent.stat().st_mtime_ns, directory_stamp)
 
-    def test_a_nul_id_uses_the_legacy_reader(self):
+    def test_a_nul_header_is_never_found_or_rung(self):
         ident = '2020-02-01T120000-x-nul-0000aaad'
-        path = self.box / 'alpha/inbox/nul.md'
-        path.write_bytes(b'---\nid: ' + ident.encode() + b'\0junk\nfrom: alpha\nto: beta\ntype: request\nrequires_ack: true\n---\nbody\n')
-        legacy = self.work / 'legacy-only'
-        shutil.copytree(ROOT / 'bin', legacy / 'bin')
+        cases = [
+            ('nul-in-id', b'id: ' + ident.encode() + b'\0junk\n',
+             [ident, '0000aaad', '2020-02-01T120000 · 0000aaad']),
+            ('nul-in-key', b'id\0: 2020-02-01T120000-x-nk-0000aabe\n',
+             ['id', 'a5614527', '2020-02-01T120000-x-nk-0000aabe']),
+            ('nul-key-then-id', b'id\0x: 2020-02-01T120000-x-nk-0000aabf\nid: 2020-02-01T120000-x-nk-0000aac0\n',
+             ['id', 'a5614527', '2020-02-01T120000-x-nk-0000aac0']),
+            ('nul-after-colon', b'id:\0 2020-02-01T120000-x-nc-0000aac1\n',
+             ['0000aac1', '2020-02-01T120000-x-nc-0000aac1']),
+            ('nul-in-from', b'id: 2020-02-01T120000-x-nf-0000aac2\nfrom: al\0pha\n',
+             ['0000aac2', '2020-02-01T120000-x-nf-0000aac2']),
+            ('nul-before-id', b'\0id: 2020-02-01T120000-x-nb-0000aac4\n',
+             ['0000aac4', '2020-02-01T120000-x-nb-0000aac4']),
+        ]
         unrelated = self.helper('resolve', self.box, ID, 'nudge', 'alpha')
         self.assertEqual((unrelated.returncode, unrelated.stdout.strip()), (0, str(self.letter)))
+        for name, damaged_line, refs in cases:
+            with self.subTest(name):
+                path = self.box / 'alpha/inbox' / (name + '.md')
+                content = b'---\n' + damaged_line + b'to: beta\ntype: request\nrequires_ack: true\n---\nbody\n'
+                if name == 'nul-in-from':
+                    content = b'---\n' + damaged_line + b'to: beta\ntype: request\nrequires_ack: true\n---\nbody\n'
+                path.write_bytes(content)
+                for ref in refs:
+                    for scope in ('owned-inbox', 'nudge'):
+                        result = self.helper('resolve', self.box, ref, scope, 'alpha')
+                        self.assertNotEqual(result.stdout.strip(), str(path))
+                    for command in ('read', 'nudge'):
+                        result = self.run_cli(command, ref)
+                        self.assertEqual(result.returncode, 1, (name, ref, command, result.stderr))
+                        self.assertNotIn('doorbell-outcome', result.stdout)
+                self.assertEqual(path.read_bytes(), content)
+                path.unlink()
 
-        def normalized(result):
-            return (result.returncode,
-                    result.stdout.replace(str(ROOT), '<tree>').replace(str(legacy), '<tree>'),
-                    result.stderr.replace(str(ROOT), '<tree>').replace(str(legacy), '<tree>'))
+        fence = self.box / 'alpha/inbox/nul-fence.md'
+        content = b'---\nfrom: a\n---\0x\nid: 2020-02-01T120000-x-nfe-0000aac3\n---\nb\n'
+        fence.write_bytes(content)
+        for command in ('read', 'nudge'):
+            result = self.run_cli(command, 'e3b0c442')
+            self.assertEqual(result.returncode, 1)
+            self.assertNotIn('doorbell-outcome', result.stdout)
+        self.assertEqual(fence.read_bytes(), content)
 
-        for ref in (ident, '0000aaad', '2020-02-01T120000 · 0000aaad'):
-            for scope in ('owned-inbox', 'nudge'):
-                result = self.helper('resolve', self.box, ref, scope, 'alpha')
-                self.assertEqual((result.returncode, result.stdout), (3, ''))
-            for command in ('read', 'nudge'):
-                expected = subprocess.run([str(legacy / 'bin/letterbox'), command, ref],
-                                          env=self.env, capture_output=True, text=True, timeout=20)
-                actual = self.run_cli(command, ref)
-                self.assertEqual(normalized(actual), normalized(expected))
+    def test_a_damaged_id_cannot_be_filed_answered_or_rung_directly(self):
+        ident = '2020-02-01T120000-x-nul-0000aaad'
+        path = self.box / 'alpha/inbox/damaged.md'
+        content = b'---\nid: ' + ident.encode() + b'\0junk\nfrom: alpha\nto: beta\ntype: request\nrequires_ack: true\n---\nbody\n'
+        path.write_bytes(content)
+        before = sorted(str(item) for item in self.box.rglob('*'))
+        result = self.run_cli('file', ident)
+        self.assertEqual(result.returncode, 1)
+        result = subprocess.run([str(CLI), 'reply', ident, 'result', 'damaged', '--now'],
+                                env=self.env, input='done\n', capture_output=True,
+                                text=True, timeout=20)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn('doorbell-outcome', result.stdout)
+        result = self.run_cli('ring', 'alpha', 'info', ident)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn('doorbell-outcome', result.stdout)
+        result = self.run_cli('file', str(path))
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(sorted(str(item) for item in self.box.rglob('*')), before)
+        self.assertEqual(path.read_bytes(), content)
+
+    def test_check_marks_a_nul_header_as_malformed(self):
+        path = self.box / 'alpha/inbox/damaged.md'
+        path.write_bytes(b'---\nid: 2020-02-01T120000-x-nul-0000beef\0junk\nfrom: alpha\nto: beta\ntype: request\nrequires_ack: true\n---\nbody\n')
+        result = self.run_cli('check', 'alpha')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('MALFORMED', result.stdout)
+        self.assertIn('0 message(s)', result.stdout)
+        self.assertNotIn('[UNACKED]', result.stdout)
+        fast = self.helper('check', path.parent, 'alpha', str(int(time.time())),
+                           str(99999*86400), '99999', 'false')
+        self.assertEqual((fast.returncode, fast.stdout, fast.stderr),
+                         (result.returncode, result.stdout, result.stderr))
+
+    def test_a_long_multibyte_header_is_refused_on_both_routes(self):
+        ident = '2020-02-01T120000-x-long-0000aac5'
+        path = self.box / 'alpha/inbox' / (ident + '.md')
+        content = (b'---\nid: ' + ident.encode() + b'\nfrom: alpha\nto: beta\ntype: info\nrequires_ack: false\nnote: '
+                   + 'é'.encode() * 40000 + b'\0\n---\nbody\n')
+        path.write_bytes(content)
+        legacy = self.work / 'long-header-legacy'
+        shutil.copytree(ROOT / 'bin', legacy / 'bin')
+        for locale in ('C', 'en_US.UTF-8'):
+            for cli in (CLI, legacy / 'bin/letterbox'):
+                for args in (['read', ident], ['nudge', ident],
+                             ['ring', 'alpha', 'info', ident], ['file', str(path)]):
+                    result = subprocess.run([str(cli), *args],
+                                            env=dict(self.env, LC_ALL=locale),
+                                            capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 1, (locale, cli, args, result.stderr))
+                    self.assertNotIn('doorbell-outcome', result.stdout)
+                self.assertTrue(path.exists())
+        self.assertEqual(path.read_bytes(), content)
 
     def test_a_nul_in_the_body_does_not_affect_resolution(self):
         ident = '2020-02-01T120000-x-body-0000aaca'

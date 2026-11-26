@@ -23,6 +23,8 @@ SESSION="${LETTERBOX_SESSION:-}"
 REPLY_FILE=""
 REPLY_ALREADY=false
 LIFECYCLE_LOCK=""
+NUL_CHECK_PATH=""
+NUL_CHECK_STATE=""
 # 255-byte filename minus the 12-byte .<id>.tmp.XXXXXX wrapper.
 MAX_LETTER_ID=243
 
@@ -344,6 +346,7 @@ resolve_action_ref() {
     (gate_path_arg "$arg") || return 91
     parent="$(cd "$(dirname "$arg")" && pwd -P)" || return 1
     refuse_outbox "$parent/$(basename "$arg")"
+    if header_has_nul "$1" 2>/dev/null; then return 1; fi
     printf '%s/%s\n' "$parent" "$(basename "$arg")"
     return 0
   fi
@@ -489,10 +492,35 @@ letter_ack_state() {
   fi
 }
 
+header_has_nul() {
+  local LC_ALL=C
+  local prefix status=0
+  IFS= read -r -d '' prefix < <(head -c 65536 "$1" 2>/dev/null) || status=$?
+  if (( status == 0 )); then
+    [[ "$prefix" == *$'\n---\n'* || "$prefix" == *$'\n---\r\n'* ]] && return 1
+    return 0
+  fi
+  [[ "$prefix" == *$'\n---\n'* || "$prefix" == *$'\n---\r\n'* ]] && return 1
+  (( ${#prefix} < 65536 )) && return 1
+  prefix=''
+  IFS= read -r -d '' prefix < "$1" 2>/dev/null || return 1
+  [[ "$prefix" == *$'\n---\n'* || "$prefix" == *$'\n---\r\n'* ]] && return 1
+  return 0
+}
+
 frontmatter_value() {
   # Strict two-fence: opening --- on line 1 and a closing --- before any
   # field is trusted. A file with only an opening fence never parses
   # (body-line "key: value" must not become metadata).
+  local nul_status=0
+  if [[ "$1" == "$NUL_CHECK_PATH" ]]; then
+    nul_status="$NUL_CHECK_STATE"
+  else
+    header_has_nul "$1" 2>/dev/null || nul_status=$?
+    NUL_CHECK_PATH="$1"
+    NUL_CHECK_STATE="$nul_status"
+  fi
+  (( nul_status == 1 )) || return 1
   awk -v wanted="$2" '
     {
       line = $0
