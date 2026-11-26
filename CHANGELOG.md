@@ -1,3 +1,8 @@
+## [0.7.4] — 2026-11-26 (cmux edition)
+
+- Exact id and token misses now return not found after a complete, unchanged fast-path scan instead of repeating the lookup through the legacy shell reader. Malformed input and observed file or directory changes still use the legacy path; valid hits are unchanged.
+- A NUL anywhere in a letter header makes that letter damaged. It cannot be read, nudged, filed, answered or rung directly by id, display id, token or path, and `check` marks it MALFORMED instead of listing it as open work. NUL in the body remains allowed. The letter is not rewritten or removed and stays in the inbox for manual inspection. Without the Python helper, `check` does more shell-side work and is slower on large inboxes.
+
 ## [0.7.3] — 2026-11-16 (cmux edition)
 
 - Box format: a box with no `format.mark`, or a mark whose bytes are exactly `flat-v1`, or exactly `flat-v1` and one newline, is read as before. Writing the mark with echo is that second form. Any other mark is refused before the letter is served, including other text, a symlink, a directory, a mark that is too long, a second newline, and a mark that is not plain text. The refusal is one line on stderr, stdout is empty, and the letter stays where it was. `check`, `read`, `file`, `reply`, `nudge`, `done`, `query`, and `send` all refuse, and so does the fast path. No new settings.
