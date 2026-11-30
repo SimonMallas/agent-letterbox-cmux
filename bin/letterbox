@@ -956,7 +956,7 @@ ring_doorbell() {
       break
     fi
     child_rc=0
-    child_out="$(bounded_cmd "$bound" env LETTERBOX_DOORBELL_FROM="$from" "$LETTERBOX_DOORBELL" "$to" "$type" "$token")" || child_rc=$?
+    child_out="$(bounded_cmd "$bound" env LETTERBOX_DIR="$BOX" LETTERBOX_DOORBELL_FROM="$from" "$LETTERBOX_DOORBELL" "$to" "$type" "$token")" || child_rc=$?
     if child_is_lookup_timeout "$child_out" "$child_rc"; then
       attempt=$((attempt + 1))
       continue
