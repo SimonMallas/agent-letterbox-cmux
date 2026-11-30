@@ -1475,6 +1475,39 @@ tidy_line() { # own inbox: one line once the count below reaches the threshold
   (( n == 1 )) && noun=letter
   printf '%s non-task %s to review for filing — letterbox file to tidy.\n' "$n" "$noun"
 }
+registration_diagnostic() {
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/../lib/doctor/doctor.py" ]]; then
+    python3 -I -B "$SCRIPT_DIR/../lib/doctor/doctor.py" "$1" "$BOX" "$ME" || printf 'registration: unknown (diagnostic failed)\n'
+  else
+    printf 'registration: unknown (diagnostic unavailable)\n'
+  fi
+}
+
+cmd_desk() {
+  local launcher
+  launcher="$(type -P letterbox-desk || true)"
+  [[ -n "$launcher" ]] || die 'Letterbox Desk launcher not found on PATH. Install Letterbox Desk: https://github.com/SimonMallas/letterbox-desk'
+  if [[ $# -eq 0 ]]; then
+    exec "$launcher" launch
+  fi
+  if [[ "$1" == update ]]; then
+    shift
+    if [[ $# -eq 0 ]] || { [[ $# -eq 1 ]] && [[ "$1" == --yes ]]; }; then
+      exec "$launcher" update "$@"
+    fi
+  fi
+  die 'usage: letterbox desk [update [--yes]]'
+}
+
+cmd_doctor() {
+  [[ $# -eq 0 ]] || die 'usage: letterbox doctor'
+  if command -v python3 >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/../lib/doctor/doctor.py" ]]; then
+    python3 -I -B "$SCRIPT_DIR/../lib/doctor/doctor.py" doctor "$BOX" "$ME"
+  else
+    printf 'registration: unknown (diagnostic unavailable)\nphone relay: unknown\nDesk: unknown\n'
+  fi
+}
+
 cmd_check() {
   local who="" recent=false thread="" maps=false
   while [[ $# -gt 0 ]]; do
@@ -1506,6 +1539,7 @@ cmd_check() {
       printf '%s\n' "$fast_output"
       print_unresolved_rings "$who"
       if [[ "$who" == "$ME" ]]; then
+        registration_diagnostic check
         doorbell_line
         tidy_line
         notes_map --summary
@@ -1564,6 +1598,7 @@ cmd_check() {
   print_unresolved_rings "$who"
   # Filing and notes are this seat's own: neither line when checking another inbox.
   if [[ "$who" == "$ME" ]]; then
+    registration_diagnostic check
     doorbell_line
     tidy_line
     notes_map --summary
@@ -1974,9 +2009,11 @@ cmd_help() {
       'views:   view=owed to=<agent> [--limit N]' 'See docs/query.md.';;
     lint-notes) printf '%s\n' 'usage: letterbox lint-notes [--notes-dir PATH] [--json] [--baseline]' \
       'Needs LETTERBOX_AGENT, and LETTERBOX_NOTES_DIR or --notes-dir. See docs/lint-notes.md.';;
+    doctor) echo 'usage: letterbox doctor';;
+    desk) echo 'usage: letterbox desk [update [--yes]]';;
     cmux) echo 'usage: letterbox cmux {setup|run|register|unregister|status}';;
     *) printf '%s\n' 'usage: letterbox <command> ...' \
-      'commands: init send check query lint-notes read progress nudge ring token reply file done lock unlock status cmux --version' \
+    'commands: init send check doctor desk query lint-notes read progress nudge ring token reply file done lock unlock status cmux --version' \
       'For one command: letterbox <command> --help';;
   esac
 }
@@ -1989,7 +2026,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   --version|-V|version) cmd_version;;
-  init) shift; cmd_init "$@";; send) shift; cmd_send "$@";; check) shift; cmd_check "$@";;
+  init) shift; cmd_init "$@";; send) shift; cmd_send "$@";; check) shift; cmd_check "$@";; doctor) shift; cmd_doctor "$@";; desk) shift; cmd_desk "$@";;
   reply) shift; cmd_reply "$@";; file) shift; cmd_file "$@";; done) shift; cmd_done "$@";;
   read) shift; cmd_read "$@";; progress) shift; cmd_progress "$@";;
   ring) shift; cmd_ring "$@";;
@@ -2000,5 +2037,5 @@ case "${1:-}" in
   doorbell-parse) shift; cmd_doorbell_parse "$@";;
   lock) shift; cmd_lock "$@";; unlock) shift; cmd_unlock "$@";;
   status) shift; cmd_status "$@";; cmux) shift; cmd_cmux "$@";;
-  *) printf 'usage: letterbox {init|send|check|query|lint-notes|read|progress|nudge|ring|token|reply|file|done|lock|unlock|status|cmux|--version} ...\n\ncmux: setup | run | register | unregister | status\n' >&2; exit 2;;
+  *) printf 'usage: letterbox {init|send|check|doctor|desk|query|lint-notes|read|progress|nudge|ring|token|reply|file|done|lock|unlock|status|cmux|--version} ...\n\ncmux: setup | run | register | unregister | status\n' >&2; exit 2;;
 esac
