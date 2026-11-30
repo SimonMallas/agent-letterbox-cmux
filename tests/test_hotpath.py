@@ -406,7 +406,9 @@ class HotPathTests(unittest.TestCase):
     def test_check_marks_a_nul_header_as_malformed(self):
         path = self.box / 'alpha/inbox/damaged.md'
         path.write_bytes(b'---\nid: 2020-02-01T120000-x-nul-0000beef\0junk\nfrom: alpha\nto: beta\ntype: request\nrequires_ack: true\n---\nbody\n')
-        result = self.run_cli('check', 'alpha')
+        # Compare the raw batch renderer with the peer-inbox view, which has
+        # no caller-specific registration/doorbell/notes decorations.
+        result = self.run_cli('check', 'alpha', env=dict(self.env, LETTERBOX_AGENT='beta'))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('MALFORMED', result.stdout)
         self.assertIn('0 message(s)', result.stdout)
@@ -415,6 +417,30 @@ class HotPathTests(unittest.TestCase):
                            str(99999*86400), '99999', 'false')
         self.assertEqual((fast.returncode, fast.stdout, fast.stderr),
                          (result.returncode, result.stdout, result.stderr))
+
+    def test_own_registration_warning_matches_fast_and_fallback(self):
+        (self.box / 'alpha/inbox/damaged.md').write_bytes(
+            b'---\nid: bad\0header\nfrom: alpha\nto: beta\ntype: request\n---\nbody\n')
+        slow = self.work / 'slow'
+        shutil.copytree(ROOT / 'bin', slow / 'bin')
+        shutil.copytree(ROOT / 'lib', slow / 'lib')
+        (slow / 'lib/fast/fastpath.py').unlink()
+        # A missing executable is deterministic even if the test runner is
+        # itself inside a live cmux session.
+        mockbin = self.work / 'mockbin'
+        mockbin.mkdir()
+        cmux = mockbin / 'cmux'
+        cmux.write_text('#!/bin/sh\nexit 1\n')
+        cmux.chmod(0o755)
+        env = dict(self.env, PATH=str(mockbin) + os.pathsep + os.environ.get('PATH', ''))
+        for key in ('TMUX', 'TMUX_PANE', 'ZELLIJ_PANE_ID', 'ZELLIJ_SESSION_NAME', 'HERDR_ENV', 'HERDR_PANE_ID', 'REX_BLOCK'):
+            env.pop(key, None)
+        fast = self.run_cli('check', 'alpha', env=env)
+        fallback = subprocess.run([str(slow / 'bin/letterbox'), 'check', 'alpha'],
+                                  env=env, capture_output=True, text=True, timeout=20)
+        self.assertEqual((fast.returncode, fast.stdout, fast.stderr),
+                         (fallback.returncode, fallback.stdout, fallback.stderr))
+        self.assertIn('registration: unknown', fast.stdout)
 
     def test_a_long_multibyte_header_is_refused_on_both_routes(self):
         ident = '2020-02-01T120000-x-long-0000aac5'
