@@ -19,6 +19,9 @@ test:
 	./tests/test_lock_exclusivity.sh
 	python3 -B tests/test_query.py
 	python3 -B tests/test_hotpath.py
+	python3 -B tests/test_doctor.py
+	python3 -B tests/test_bridge_contract.py
+	python3 -B tests/test_desk_dispatch.py
 	python3 -B tests/test_listing_boundary.py
 	python3 -B tests/test_lint_notes.py
 	python3 -B tests/test_writer_query.py

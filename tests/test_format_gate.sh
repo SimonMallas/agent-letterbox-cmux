@@ -214,11 +214,14 @@ leaf_src() {
 
 cmp_ro() {
   local box="$1"; shift
-  local outa erra outb errb ca=0 cb=0
+  local outa erra outb errb ca=0 cb=0 caller=alpha
+  # The candidate adds own-inbox diagnostics absent from the frozen baseline.
+  # Compare the same target as a peer inbox to isolate format-gate parity.
+  if [[ $# -eq 1 && "$1" == check ]]; then caller=beta; set -- check alpha; fi
   outa="$(mktemp)"; erra="$(mktemp)"; outb="$(mktemp)"; errb="$(mktemp)"
-  LETTERBOX_DIR="$box" LETTERBOX_AGENT=alpha LETTERBOX_DOORBELL=/nonexistent-test-adapter \
+  LETTERBOX_DIR="$box" LETTERBOX_AGENT="$caller" LETTERBOX_DOORBELL=/nonexistent-test-adapter \
     "$letterbox" "$@" >"$outa" 2>"$erra" || ca=$?
-  LETTERBOX_DIR="$box" LETTERBOX_AGENT=alpha LETTERBOX_DOORBELL=/nonexistent-test-adapter \
+  LETTERBOX_DIR="$box" LETTERBOX_AGENT="$caller" LETTERBOX_DOORBELL=/nonexistent-test-adapter \
     "$base_lb" "$@" >"$outb" 2>"$errb" || cb=$?
   [[ "$ca" == "$cb" ]] || fail "leaf parity exit $ca vs $cb for: $*"
   cmp -s "$outa" "$outb" || fail "leaf parity stdout for: $*"
