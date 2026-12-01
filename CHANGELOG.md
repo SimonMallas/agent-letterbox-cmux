@@ -2,6 +2,10 @@
 
 - Exact id and token misses now return not found after a complete, unchanged fast-path scan instead of repeating the lookup through the legacy shell reader. Malformed input and observed file or directory changes still use the legacy path; valid hits are unchanged.
 - A NUL anywhere in a letter header makes that letter damaged. It cannot be read, nudged, filed, answered or rung directly by id, display id, token or path, and `check` marks it MALFORMED instead of listing it as open work. NUL in the body remains allowed. The letter is not rewritten or removed and stays in the inbox for manual inspection. Without the Python helper, `check` does more shell-side work and is slower on large inboxes.
+- `letterbox doctor` prints three read-only lines: `registration:` (whether this agent's registry row points at the surface it runs in: `ok`, `not registered`, `stale`, `mismatch` or `unknown`), `phone relay:` (the state and heartbeat age Agent Letter Bridge reports, when `ALB_BINARY` and `ALB_ROOT` are set to absolute paths) and `Desk:` (the listener, ring and pin state Letterbox Desk reports, when `letterbox-desk` is on `PATH`). `unknown` means the check could not tell. Each external command it runs is given 1.5 seconds, and without `python3` all three lines are `unknown`.
+- A plain `letterbox check` on your own inbox prints the `registration:` line when it reads `not registered`, `stale` or `mismatch`. There is no registration line when it is `ok` or cannot be determined.
+- `letterbox desk` asks the `letterbox-desk` launcher to start Letterbox Desk, and `letterbox desk update [--yes]` asks it to review and accept a changed helper or doorbell pin; nothing is downloaded or installed. Without the launcher on `PATH` the command stops with the address of the Desk repository.
+- The helper passes the Letterbox it selected to the doorbell adapter as `LETTERBOX_DIR`. Before, the bundled adapter reached through an explicitly set doorbell, with `LETTERBOX_DIR` not exported, stopped with an error instead of ringing. An explicit `LETTERBOX_CMUX_REGISTRY` still takes precedence.
 
 ## [0.7.3] — 2026-11-16 (cmux edition)
 
