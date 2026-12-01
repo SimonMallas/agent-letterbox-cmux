@@ -440,7 +440,15 @@ class HotPathTests(unittest.TestCase):
                                   env=env, capture_output=True, text=True, timeout=20)
         self.assertEqual((fast.returncode, fast.stdout, fast.stderr),
                          (fallback.returncode, fallback.stdout, fallback.stderr))
-        self.assertIn('registration: unknown', fast.stdout)
+        self.assertNotIn('registration:', fast.stdout)
+        # A missing diagnostic is unknown too: check stays quiet, doctor says so.
+        (slow / 'lib/doctor/doctor.py').unlink()
+        missing = subprocess.run([str(slow / 'bin/letterbox'), 'check', 'alpha'],
+                                 env=env, capture_output=True, text=True, timeout=20)
+        self.assertNotIn('registration:', missing.stdout)
+        doctor = subprocess.run([str(slow / 'bin/letterbox'), 'doctor'],
+                                env=env, capture_output=True, text=True, timeout=20)
+        self.assertIn('registration: unknown (diagnostic unavailable)', doctor.stdout)
 
     def test_a_long_multibyte_header_is_refused_on_both_routes(self):
         ident = '2020-02-01T120000-x-long-0000aac5'

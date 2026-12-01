@@ -1477,9 +1477,7 @@ tidy_line() { # own inbox: one line once the count below reaches the threshold
 }
 registration_diagnostic() {
   if command -v python3 >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/../lib/doctor/doctor.py" ]]; then
-    python3 -I -B "$SCRIPT_DIR/../lib/doctor/doctor.py" "$1" "$BOX" "$ME" || printf 'registration: unknown (diagnostic failed)\n'
-  else
-    printf 'registration: unknown (diagnostic unavailable)\n'
+    python3 -I -B "$SCRIPT_DIR/../lib/doctor/doctor.py" "$1" "$BOX" "$ME" || :
   fi
 }
 

@@ -152,7 +152,7 @@ def main():
     mode, box, agent = sys.argv[1:]
     reg = registration(box, agent)
     if mode == 'check':
-        if reg != 'ok':
+        if reg != 'ok' and not reg.startswith('unknown'):
             print('registration: ' + reg)
         return
     print('registration: ' + reg, flush=True)
