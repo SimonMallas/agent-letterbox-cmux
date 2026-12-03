@@ -19,6 +19,7 @@ test:
 	./tests/test_lock_exclusivity.sh
 	python3 -B tests/test_query.py
 	python3 -B tests/test_bridge_query.py
+	python3 -B tests/test_bounded_header_reader.py
 	python3 -B tests/test_hotpath.py
 	python3 -B tests/test_doctor.py
 	python3 -B tests/test_bridge_contract.py

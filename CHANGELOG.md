@@ -1,3 +1,10 @@
+## [0.7.5] — 2026-12-03 (cmux edition)
+
+- Query treats Bridge letters and other letters with an endpoint outside the scanned participants as potentially external: reply route `external`, answer `unknown`. This does not prove the sender's transport. Strict time filters no longer infer a UTC time from an external letter's ID when its sent field is absent.
+- Query scans each letter's header with one bounded read in the usual case, retaining the same results and improving speed. Short reads may need another read. The bounded prefix may bring body bytes into memory, but those bytes are never parsed or shown.
+- Correct stale wording in SPEC and SECURITY and the Method copy and its exit drill.
+- Name the category verifiable coordination memory.
+
 ## [0.7.4] — 2026-11-26 (cmux edition)
 
 - Exact id and token misses now return not found after a complete, unchanged fast-path scan instead of repeating the lookup through the legacy shell reader. Malformed input and observed file or directory changes still use the legacy path; valid hits are unchanged.
