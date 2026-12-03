@@ -72,7 +72,16 @@ def _safe_name(name):
 class _DigestReader:
     """Read one bounded prefix once; hash only parser-consumed lines."""
     def __init__(self, fd):
-        self.data = os.pread(fd, MAX_HEADER + 1, 0)
+        size = min(MAX_HEADER + 1, os.fstat(fd).st_size)
+        chunks = []
+        offset = 0
+        while offset < size:
+            chunk = os.pread(fd, size - offset, offset)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            offset += len(chunk)
+        self.data = b"".join(chunks)
         self.offset = 0
         self.digest = hashlib.sha256()
 
@@ -216,6 +225,7 @@ class _Scanner:
             if fd is not None:
                 os.close(fd)
         self.entries.append(Entry(ref, name, location, fields, issue))
+        # A failed parse never exposes its digest.
         return (_signature(before), reader.digest.digest()) if issue is None else None
 
     def leaves(self, fd, ref, names):

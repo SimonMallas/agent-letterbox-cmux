@@ -26,7 +26,7 @@ class HeaderError(ValueError):
 
 
 def read_header(stream):
-    """Stop exactly at the closing delimiter; never ask for the next byte."""
+    """Stop at the closing delimiter without consuming a bounded prefix beyond it."""
     total = 0
 
     def line():
