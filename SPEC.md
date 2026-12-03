@@ -1,4 +1,4 @@
-# Agent Letterbox Protocol v0.2
+# Agent Letterbox Protocol v0.3
 
 > **v0.3.0:** the public helper implements the ratified v0.3 core (short-path RESULT, file `--read` guard, display-id/token resolver, additive doorbell, operational check). v0.2 letters and token-less doorbells stay valid.
 
@@ -237,7 +237,7 @@ The doorbell is the last act, never the first. Doorbell success (`submitted`) me
 7. Legacy `letterbox done --reply <file>` must refuse to close a letter that already has an `.md.ack` sidecar. Use `letterbox reply <id> result|nack` instead.
 8. `letterbox file` must refuse task letters (`requires_ack: true`).
 
-## CLI verbs (v0.2)
+## CLI verbs (lifecycle core)
 
 ```bash
 # New task or non-task letter (body on stdin)
@@ -315,7 +315,7 @@ The cmux adapter implements this contract for live terminal agents. The shared f
   sends. Existing letters are unchanged; older readers ignore unknown fields.
   Optional `session` continues to be written when configured.
 - **ACK is non-terminal**: it marks accepted work in progress.
-- All agents in a team should run the same v0.2 helper version.
+- All agents in a team should run the same helper version.
 - `.md.ack` sidecars represent accepted work in progress and must not be manually deleted.
 
 ## Leases

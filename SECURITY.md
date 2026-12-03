@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Until a public tag is cut, treat **main / pre-release** as the only line that receives security fixes. Once `v0.2.x` is tagged, report issues against the latest patch of that minor line.
+Security fixes go to the latest release. Report issues against the latest tagged version.
 
 ## What this project is (and is not)
 
@@ -17,7 +17,7 @@ Agent Letterbox is a **local filesystem protocol** plus a small Bash CLI. It has
 
 Letters are operator/user content on disk. The core project never transmits letter bodies to a network service.
 
-## Threat model (v0.2)
+## Threat model
 
 | Trust | Assumption |
 |-------|------------|
@@ -36,7 +36,7 @@ Letters are operator/user content on disk. The core project never transmits lett
 5. **cmux injection:** The cmux adapter is a local terminal mechanism, not a remote control channel. Do not expose its surface/socket access to untrusted processes.
 6. **External intake (if any):** Chat/email/webhooks are entry points, not bus identities. Allowlist sources before publishing letters; unknown senders fail closed; missing allowlist denies all. Do not put secrets or allowlist contents into letters or doorbells.
 
-### Explicitly out of scope for v0.2 core
+### Explicitly out of scope for the core
 
 - Cryptographic signing of letters
 - Mutual authentication of agents
