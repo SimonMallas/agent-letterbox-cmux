@@ -1,7 +1,7 @@
 """Descriptor-bound, read-only occurrence enumeration for compatibility queries.
 
 The caller supplies an authorized open root directory and explicit participants.
-No path-based reopening, body reads after the frontmatter delimiter, or mutation.
+No path-based reopening, body parsing after the frontmatter delimiter, or mutation.
 Archive layouts are unsupported and make the declared scan incomplete.
 Observed stability is NOT an atomic snapshot.
 """
@@ -15,7 +15,7 @@ import stat
 from types import MappingProxyType
 from typing import Mapping
 
-from envelopes import HeaderError, read_header
+from envelopes import HeaderError, MAX_HEADER, read_header
 
 PARTICIPANT = re.compile(r"[a-z][a-z0-9-]*")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
@@ -70,13 +70,22 @@ def _safe_name(name):
 
 
 class _DigestReader:
-    """Hash only bytes requested by the bounded header parser."""
-    def __init__(self, stream):
-        self.stream = stream
+    """Read one bounded prefix once; hash only parser-consumed lines."""
+    def __init__(self, fd):
+        self.data = os.pread(fd, MAX_HEADER + 1, 0)
+        self.offset = 0
         self.digest = hashlib.sha256()
 
     def readline(self, size):
-        raw = self.stream.readline(size)
+        if size <= 0 or self.offset >= len(self.data):
+            return b""
+        end = self.data.find(b"\n", self.offset, min(len(self.data), self.offset + size))
+        if end < 0:
+            end = min(len(self.data), self.offset + size)
+        else:
+            end += 1
+        raw = self.data[self.offset:end]
+        self.offset = end
         self.digest.update(raw)
         return raw
 
@@ -148,9 +157,8 @@ class _Scanner:
                     if _signature(os.fstat(reread_fd)) != signature:
                         self.issue(ref + "/" + leaf_name, "leaf_changed")
                         continue
-                    with os.fdopen(reread_fd, "rb", buffering=0, closefd=False) as stream:
-                        reader = _DigestReader(stream)
-                        read_header(reader)
+                    reader = _DigestReader(reread_fd)
+                    read_header(reader)
                     current_leaf = os.stat(leaf_name, dir_fd=fd, follow_symlinks=False)
                     if (_signature(os.fstat(reread_fd)) != signature or
                             _signature(current_leaf) != signature or
@@ -191,9 +199,8 @@ class _Scanner:
                     elif _signature(binding) != _signature(before):
                         issue = "leaf_changed"
                     else:
-                        with os.fdopen(fd, "rb", buffering=0, closefd=False) as stream:
-                            reader = _DigestReader(stream)
-                            parsed = read_header(reader)
+                        reader = _DigestReader(fd)
+                        parsed = read_header(reader)
                         after = os.fstat(fd)
                         current = os.stat(name, dir_fd=parent, follow_symlinks=False)
                         if (_signature(before) != _signature(after)

@@ -1,7 +1,7 @@
 """Compatibility foundations; no graph verdicts, body reads or filesystem writes.
 
 Compatibility classification is separate from strict query v1.
-The caller must supply an unbuffered binary stream at the envelope start.
+The caller must supply a bounded binary line stream at the envelope start.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from typing import Mapping
 # ASCII bytes; 255-byte filenames minus .<id>.tmp.XXXXXX overhead.
 LETTER_ID = re.compile(r"[A-Za-z0-9_.:-]{1,243}")
 FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_HEADER = 32768
 MAX_LINE = 4096
 UTC = dt.timezone.utc
@@ -40,7 +41,7 @@ def read_header(stream):
             text = raw.decode("utf-8").rstrip("\r\n")
         except UnicodeError:
             raise HeaderError("invalid_encoding") from None
-        if any(ord(char) < 32 or ord(char) == 127 for char in text):
+        if CONTROL.search(text):
             raise HeaderError("control_character")
         return text
 
