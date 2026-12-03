@@ -11,6 +11,7 @@ from contextlib import contextmanager
 # -I does not put the script directory on sys.path. The helper sits beside this file.
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import format_gate
+from envelopes import relay_endpoint
 
 PARTICIPANT = re.compile(r"[a-z][a-z0-9-]*")
 # ASCII bytes; 255-byte filenames minus .<id>.tmp.XXXXXX overhead.
@@ -192,6 +193,9 @@ def instant(raw):
 def sent_time(fields):
     if fields.get("sent"):
         return instant(fields["sent"])
+    # A nonparticipant's ID does not attest that its timestamp is UTC.
+    if relay_endpoint(fields, participants):
+        return None
     try:
         return dt.datetime.strptime(fields["id"][:17], "%Y-%m-%dT%H%M%S").replace(tzinfo=UTC)
     except ValueError:
@@ -231,7 +235,7 @@ def select(records, filters):
         has_terminal = (ident, fields["to"], fields["from"]) in terminal
         # External delivery requires receipts outside this envelope-only scan.
         # Neither silence nor an outbox draft establishes delivery.
-        relay = fields["from"] == "external-bridge"
+        relay = relay_endpoint(fields, participants)
         fields["_reply_route"] = "external" if relay else "letterbox"
         fields["_answered"] = "unknown" if relay else ("yes" if has_terminal else "no")
         closed = fields["_folder"] == "processed" or has_terminal

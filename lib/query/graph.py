@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from envelopes import LETTER_ID, Occurrence, classify, publication_time
+from envelopes import LETTER_ID, Occurrence, classify, publication_time, relay_endpoint
 from scanner import Scan
 
 TERMINALS = frozenset(("result", "nack"))
@@ -172,7 +172,7 @@ def evaluate(scan):
     facts = []
     for entry, record in zip(entries, records):
         fields = record.fields
-        relay = "external-bridge" in (fields.get("from"), fields.get("to"))
+        relay = relay_endpoint(fields, scan.participants)
         route = "external" if relay else "letterbox"
         filed = _filed(entry.location)
         has_terminal = False

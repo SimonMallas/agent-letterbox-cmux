@@ -136,7 +136,16 @@ def compare_fact(actual, expected):
     return None if actual == "unknown" else actual == expected
 
 
-def publication_time(fields, *, id_utc_attested=False):
+def is_relay(name, participants):
+    """A nonparticipant is a potential external sender, not proof of a transport."""
+    return name == "external-bridge" or (participants is not None and bool(name) and name not in participants)
+
+
+def relay_endpoint(fields, participants):
+    return any(is_relay(fields.get(key, ""), participants) for key in ("from", "to"))
+
+
+def publication_time(fields, *, id_utc_attested=False, participants=None):
     """Return (UTC instant or None, basis), never assume a local-time bound.
 
     Caller attestation must come from the reviewed producer contract/provenance,
@@ -152,7 +161,7 @@ def publication_time(fields, *, id_utc_attested=False):
             return value.astimezone(UTC), "sent_utc"
         except (ValueError, OverflowError):
             return None, "invalid_sent"
-    if not id_utc_attested or "external-bridge" in (fields.get("from"), fields.get("to")):
+    if not id_utc_attested or relay_endpoint(fields, participants):
         return None, "id_unspecified"
     try:
         value = dt.datetime.strptime(fields.get("id", "")[:17], "%Y-%m-%dT%H%M%S")

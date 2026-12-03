@@ -15,7 +15,7 @@ from collections import defaultdict
 import os
 import stat
 
-from envelopes import HeaderError, LETTER_ID, conjunction, publication_time, read_header
+from envelopes import HeaderError, LETTER_ID, conjunction, is_relay, publication_time, read_header
 from presentation import SCHEMA, _card
 from scanner import DIR_FLAGS, FILE_FLAGS
 
@@ -76,7 +76,7 @@ def owed_document(graph, root, agent, *, limit, now):
         if fact.location != agent + "/inbox" or fields.get("to") != agent:
             continue
         sender = fields.get("from", "")
-        relay = sender == "external-bridge" or sender not in participants
+        relay = is_relay(sender, participants)
         if not (relay or fields.get("type") == "request" or fields.get("requires_ack") == "true"):
             continue
         reply = None

@@ -43,7 +43,9 @@ or supersession cycle makes the query fail closed (exit 2). No partial cards are
 presented as complete results.
 
 Strict ordering is newest envelope time first, then ID. When `sent` is absent,
-strict mode retains the UTC compact-ID fallback; it does not consult mtime.
+strict mode uses the UTC compact-ID fallback only for letters whose endpoints
+are known participants. Potentially external letters have unknown time; a time
+filter does not select them. The query does not consult mtime.
 
 ## Explicit compatibility-v2
 
@@ -126,10 +128,14 @@ the only filter the view takes; the scan is always box-wide.
   still close a visible request. ACK is not terminal; result and nack are.
 - An answer requires reversed sender/recipient provenance, not just a `re` value.
   A filed letter is closed but not necessarily answered.
-- `external-bridge` is the reserved synthetic bridge participant. Its reply route
-  is `external`; ordinary participants use `letterbox`. No transport receipts are
-  consulted. Strict mode marks letters *from* that participant as answer-unknown;
-  compatibility mode conservatively applies that rule to either endpoint.
+- `external-bridge` is reserved. A sender or recipient absent from the scanned
+  participants is also treated conservatively as potentially external: the reply
+  route is `external` and delivery is answer-unknown. This includes unknown
+  senders that are not bridges; it does not prove their transport. When a
+  compatibility query explicitly narrows participants, an agent outside that
+  scope is likewise treated as potentially external. With both endpoints in the
+  scope, the route is `letterbox` unless an endpoint is `external-bridge`. No
+  transport receipts are consulted.
 - Scans cover direct `*.md` leaves in each participant's `inbox` and `processed`.
   `locks`, outbox drafts, and ordinary sidecars are not inbound letters.
 - **Archive traversal and an archive verb are not supported.** A participant's
