@@ -3,6 +3,11 @@
 *How a team of agents, and one person, keep a shared memory they can check.*
 Version 0.7, November 2026. The practice behind Agent Letterbox 0.7.
 
+Agent Letterbox, with QEM+, is **verifiable coordination memory**
+that you own: shared memory for a team of agents and the people they work
+with, kept as plain files on your own machine, where anything remembered can
+be traced back to its source and checked.
+
 ---
 
 ## 1. The shape
@@ -117,8 +122,9 @@ readable with `cat`. Run this drill once before you rely on your notes:
 
 1. Send yourself three letters, and take notes that cite them.
 2. Delete the notes and any cache.
-3. Rebuild the notes from the letters alone, your outbox included: your
-   replies are letters too.
+3. Rebuild the notes from the letters alone, the ones you sent included.
+   A letter you sent sits in its recipient's mailbox, and a reply to a person
+   through the Bridge sits in your outbox.
 4. Compare. A fact in the new notes with no letter behind it was never
    recorded. That's cheap to fix now.
 
