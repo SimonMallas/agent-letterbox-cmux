@@ -6,6 +6,7 @@ set -euo pipefail
 EDITION="${1:-$(cd "$(dirname "$0")/.." && pwd)}"
 ROOT="$(mktemp -d /tmp/lb-ring-test.XXXXXX)"
 trap 'rm -rf "$ROOT"' EXIT
+export LETTERBOX_DOORBELL="$ROOT/inherited-doorbell-does-not-exist"
 mkdir -p "$ROOT/box/agent/inbox" "$ROOT/box/agent/processed"
 
 ID="2026-10-24T140000-chat-bridge-info-hello-0a1b2c3d"
@@ -13,7 +14,11 @@ printf -- '---\nid: %s\nfrom: chat-bridge\nto: agent\ntype: info\n---\nhello\n' 
 cat > "$ROOT/lb" <<SH
 #!/usr/bin/env bash
 export LETTERBOX_DIR="$ROOT/box"
-[[ "\${NO_DOORBELL:-}" == 1 ]] || export LETTERBOX_DOORBELL="$EDITION/adapters/noop.sh"
+if [[ "\${NO_DOORBELL:-}" == 1 ]]; then
+  unset LETTERBOX_DOORBELL
+else
+  export LETTERBOX_DOORBELL="$EDITION/adapters/noop.sh"
+fi
 exec "$EDITION/bin/letterbox" "\$@"
 SH
 chmod +x "$ROOT/lb"
