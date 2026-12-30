@@ -17,6 +17,7 @@ import format_gate
 SAFE = re.compile(rb'^[A-Za-z0-9._:-]+$')
 STAMP = re.compile(rb'^(\d{4}-\d\d-\d\dT\d{6})')
 TAIL = re.compile(rb'^[0-9a-f]{8}$')
+MONTH = re.compile(rb'^[0-9]{4}-(0[1-9]|1[0-2])$')
 
 
 def chomp(raw):
@@ -79,17 +80,34 @@ def resolve(box, ref, scope="nudge", agent="", filename_alias="false"):
     scanned = [(root, path_state(root))]
     # Enumerate literally: the box path may itself contain glob characters.
     # Hidden seats/files remain excluded, as with the shell's ordinary glob.
-    for folder_name in ((b'inbox',) if scope in ('owned-inbox', 'own-inbox') else (b'inbox', b'processed')):
-        with os.scandir(root) as seats:
-            for seat in seats:
-                if seat.name.startswith(b'.') or (scope != 'nudge' and seat.name != os.fsencode(agent)):
-                    continue
-                scanned.append((seat.path, path_state(seat.path)))
-                folder = os.path.join(root, seat.name, folder_name)
-                if not os.path.isdir(folder):
-                    continue
-                scanned.append((folder, path_state(folder)))
-                with os.scandir(folder) as entries:
+    owned = scope in ('owned-inbox', 'own-inbox', 'owned')
+    base = (b'inbox',) if scope in ('owned-inbox', 'own-inbox') else (b'inbox', b'processed')
+    with os.scandir(root) as seats:
+        seat_list = list(seats)
+    for seat in seat_list:
+        if seat.name.startswith(b'.') or (scope != 'nudge' and seat.name != os.fsencode(agent)):
+            continue
+        scanned.append((seat.path, path_state(seat.path)))
+        folders = [os.path.join(seat.path, name) for name in base]
+        if owned:
+            archive = os.path.join(seat.path, b'archive')
+            processed = os.path.join(archive, b'processed')
+            if os.path.lexists(archive) or os.path.lexists(processed):
+                if os.path.islink(archive) or os.path.islink(processed):
+                    return 3  # Symlinked archive tree: shell gates it.
+                if os.path.isdir(processed):
+                    scanned.append((processed, path_state(processed)))
+                    with os.scandir(processed) as months:
+                        for month in months:
+                            if month.is_symlink():
+                                return 3
+                            if MONTH.fullmatch(month.name) and month.is_dir(follow_symlinks=False):
+                                folders.append(month.path)
+        for folder in folders:
+            if not os.path.isdir(folder):
+                continue
+            scanned.append((folder, path_state(folder)))
+            with os.scandir(folder) as entries:
                     for entry in entries:
                         if entry.name.startswith(b'.') or not entry.name.endswith(b'.md'):
                             continue

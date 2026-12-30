@@ -115,6 +115,39 @@ def envelope(folder_fd, filename):
         os.close(fd)
 
 
+MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
+def validate_archive(participant_fd):
+    """Refuse an invalid archive layout; never read archived letters.
+
+    A valid monthly archive (archive/processed with only ASCII
+    YYYY-MM directories, none symlinked) is tolerated by strict v1:
+    it stays outside the v1 scope and does not broaden the result.
+    """
+    try:
+        binding = os.stat("archive", dir_fd=participant_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(binding.st_mode) or not stat.S_ISDIR(binding.st_mode):
+        fail("unsupported_archive_layout", "archive is not a directory")
+    with directory("archive", participant_fd) as archive_fd:
+        if sorted(os.listdir(archive_fd)) != ["processed"]:
+            fail("unsupported_archive_layout", "archive must contain only processed")
+        binding = os.stat("processed", dir_fd=archive_fd, follow_symlinks=False)
+        if stat.S_ISLNK(binding.st_mode) or not stat.S_ISDIR(binding.st_mode):
+            fail("unsupported_archive_layout", "archive processed is not a directory")
+        with directory("processed", archive_fd) as processed_fd:
+            for name in sorted(os.listdir(processed_fd)):
+                if not MONTH.fullmatch(name):
+                    fail("unsupported_archive_layout", "invalid archive month: " + name)
+                entry = os.stat(name, dir_fd=processed_fd, follow_symlinks=False)
+                if stat.S_ISLNK(entry.st_mode) or not stat.S_ISDIR(entry.st_mode):
+                    fail("unsupported_archive_layout", "archive month is not a directory")
+                with directory(name, processed_fd):
+                    pass
+
+
 def scan(root):
     format_gate.check(root)
     records = {}
@@ -129,8 +162,7 @@ def scan(root):
                 participants.append(name)
         for participant in participants:
             with directory(participant, root_fd) as participant_fd:
-                if "archive" in os.listdir(participant_fd):
-                    fail("unsupported_archive_layout", "archive query is not supported")
+                validate_archive(participant_fd)
                 for folder in ("inbox", "processed"):
                     with directory(folder, participant_fd) as folder_fd:
                         before = os.fstat(folder_fd)

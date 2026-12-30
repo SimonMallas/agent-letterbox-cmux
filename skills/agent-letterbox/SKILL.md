@@ -1,14 +1,14 @@
 ---
 name: agent-letterbox
 description: Durable cross-agent coordination for live cmux teams. Use when receiving an Agent Letterbox doorbell, checking a Letterbox inbox, replying to another agent, registering a live cmux surface, or handling agent-to-agent work handoffs.
-version: 0.7.5
+version: 0.8.0
 author: Agent Letterbox
 license: MIT
 ---
 
 # Agent Letterbox
 
-**Helper version:** see repository `VERSION`. This skill covers the 0.7 query, supersession and notes workflow.
+**Helper version:** see repository `VERSION`. This skill covers the 0.8 query, archive, closeout, supersession and notes workflow.
 
 ## Core rule
 
@@ -116,7 +116,7 @@ letterbox query superseded=head
 letterbox query --compat-v2 type=request answered=unknown
 ```
 
-Default output is `query-scope v=1`, counts and envelope cards. `--compat-v2` returns JSON with schema `letterbox.query.compat.v2`, including diagnostics and unknown facts. Check scope, completeness and exit status before drawing conclusions: exit 2 is invalid/incomplete, not “no mail”. Neither mode proves global absence, delivery or completion; archives are not traversed. Read the actual letter before acting on a match.
+Default output is `query-scope v=1`, counts and envelope cards. `--compat-v2` returns JSON with schema `letterbox.query.compat.v2`, including diagnostics and unknown facts. Both modes enumerate `inbox/` and `processed/`. Compatibility-v2 also enumerates monthly `archive/processed/YYYY-MM` folders; strict-v1 keeps the existing inbox/processed scope. `view=owed` can use closeout ledgers for archived rows related to live work, with a reported full-scan fallback when exact coverage is unavailable. Check scope, completeness and exit status before drawing conclusions: exit 2 is invalid/incomplete, not “no mail”. Neither mode proves global absence, delivery or completion. Read the actual letter before acting on a match.
 
 To annotate a replacement, use the predecessor's exact id, not a display id or token:
 
@@ -126,6 +126,20 @@ printf '%s\n' 'Revised design; use this proposal.' |
 ```
 
 This publishes a new letter; it does not rewrite, close or authorize replacing the predecessor. Sender ownership is not checked. It rings the recipient like every letter; add `--now` to mark it urgent. See repository `docs/query.md` for filters, ordering, unknowns and supersession limits.
+
+## Finished history and closeout (v0.8)
+
+`letterbox closeout` moves finished, filed threads into monthly archives while open and recent work stays live. Planning is read-only. Preflight, apply and rollback require the exact approved plan hash and explicit `--allow-live`; use a quiet window because moves are not an atomic snapshot. These are operator actions: an agent runs them only after the operator approves that exact plan hash.
+
+```bash
+letterbox closeout plan --now <UTC> --output closeout-plan.json
+letterbox closeout preflight --plan closeout-plan.json --expect-plan-sha256 <hash> --allow-live
+letterbox closeout apply --plan closeout-plan.json --expect-plan-sha256 <hash> --allow-live
+letterbox closeout rollback --plan closeout-plan.json --expect-plan-sha256 <hash> --allow-live
+letterbox closeout rebuild-index --allow-live
+```
+
+`read`, `reply` and `file` resolve exact archived IDs. Closeout-covered archived reads verify full bytes and refuse when the covering index is damaged; uncovered legacy archives read without verification. Closeout manifests and derived indexes support repeated closeouts and rollback; non-tip rollback is refused. See repository `docs/closeout.md` for eligibility, operator limits and recovery behavior.
 
 ## The Method: keeping memory checkable
 

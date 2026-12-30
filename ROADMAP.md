@@ -12,9 +12,16 @@ Agent Letterbox for cmux is a filesystem-first coordination layer for live multi
 - Honest cmux outcomes: `submitted`, `pasted_not_submitted`, or `no_live_surface`—never a claim that an agent read a letter.
 - Public privacy, vocabulary, mutation, and early-abort test gates.
 
+## Added in v0.8.0
+
+- Whole-thread closeout moves finished, filed history into monthly archives while open and recent threads stay active.
+- Exact plan hashes, root binding, preflight, rollback and repeated-closeout chains protect archive mutations.
+- Archived exact reads, replies and file resolution use monthly paths; owed queries route through manifest-bound closeout indexes with a full-scan fallback.
+- The cmux edition ships this support first. Other editions need their own verification before claiming archive support.
+
 ## Next
 
-- Observe real v0.3 use before adding more helper surface.
+- Observe real archive closeout use before adding more helper surface.
 - Consider a full outbox/open-bets view only after an explicit trust-model review.
 - Consider intentional group send only if real team usage justifies it.
 - Improve operator diagnostics without turning Letterbox into a dispatcher or task board.

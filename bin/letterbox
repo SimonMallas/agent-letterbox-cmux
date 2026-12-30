@@ -336,6 +336,35 @@ finish_resolve() {
   printf -v "$__var" '%s' "$__out"
 }
 
+validate_archive_tree() { # seat: no symlink or out-of-box archive ancestor/month
+  local seat="$1" box_canon seat_path archive processed expected actual dir month
+  box_canon="$(canonical_dir "$BOX")"
+  seat_path="$BOX/$seat"
+  archive="$seat_path/archive"
+  processed="$archive/processed"
+  for dir in "$seat_path" "$archive" "$processed"; do
+    [[ ! -L "$dir" ]] || return 91
+    [[ -e "$dir" ]] || continue
+    [[ -d "$dir" ]] || return 91
+    actual="$(canonical_dir "$dir")" || return 91
+    expected="$box_canon/$seat${dir#"$seat_path"}"
+    [[ "$actual" == "$expected" ]] || return 91
+  done
+  [[ -d "$processed" ]] || return 0
+  shopt -s nullglob
+  for dir in "$processed"/*; do
+    [[ -e "$dir" || -L "$dir" ]] || continue
+    [[ ! -L "$dir" ]] || return 91
+    [[ -d "$dir" ]] || continue
+    month="$(basename "$dir")"
+    [[ "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || continue
+    actual="$(canonical_dir "$dir")" || return 91
+    [[ "$actual" == "$box_canon/$seat/archive/processed/$month" ]] || return 91
+  done
+  shopt -u nullglob
+  return 0
+}
+
 resolve_action_ref() {
   local arg="$1" scope="$2" allow_path="${3:-0}" parent f id disp tok
   local -a hits=() dirs=()
@@ -345,6 +374,15 @@ resolve_action_ref() {
     # as not-found. 91 keeps the refusal line alone.
     (gate_path_arg "$arg") || return 91
     parent="$(cd "$(dirname "$arg")" && pwd -P)" || return 1
+    validate_archive_tree "$ME" || return $?
+    if [[ -L "$arg" ]]; then
+      local box_canon
+      box_canon="$(canonical_dir "$BOX")"
+      if [[ "$parent" == "$box_canon"/*/archive/processed/* ]]; then
+        printf 'letterbox: archived parent is a symlink: %s\n' "$arg" >&2
+        return 91
+      fi
+    fi
     refuse_outbox "$parent/$(basename "$arg")"
     if header_has_nul "$1" 2>/dev/null; then return 1; fi
     printf '%s/%s\n' "$parent" "$(basename "$arg")"
@@ -370,8 +408,12 @@ resolve_action_ref() {
     [[ "$fast_status" -eq 1 ]] && return 91
   fi
   case "$scope" in
-    owned-inbox) dirs=("$(inbox_path "$ME")");;
-    owned) dirs=("$(inbox_path "$ME")" "$(processed_path "$ME")");;
+    owned-inbox)
+      dirs=("$(inbox_path "$ME")" "$BOX/$ME/archive/processed"/*)
+      ;;
+    owned)
+      dirs=("$(inbox_path "$ME")" "$(processed_path "$ME")" "$BOX/$ME/archive/processed"/*)
+      ;;
     nudge)
       shopt -s nullglob
       dirs=("$BOX"/*/inbox "$BOX"/*/processed)
@@ -379,9 +421,15 @@ resolve_action_ref() {
       ;;
     *) die "internal: bad resolve scope $scope";;
   esac
+  if [[ "$scope" == "owned" || "$scope" == "owned-inbox" ]]; then
+    validate_archive_tree "$ME" || return $?
+  fi
   shopt -s nullglob
   for dir in "${dirs[@]}"; do
     [[ -d "$dir" ]] || continue
+    if [[ "$dir" == *"/archive/processed/"* && ! "$(basename "$dir")" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]]; then
+      continue
+    fi
     for f in "$dir"/*.md; do
       [[ -e "$f" || -L "$f" ]] || continue
       gate_resolved_leaf "$f" || return $?
@@ -391,8 +439,16 @@ resolve_action_ref() {
       tok="$(doorbell_token_for_id "$id")"
       # Filename is not a back door: a file the parser refuses never hits.
       if [[ "$id" == "$arg" || "$disp" == "$arg" ]]; then
+        if [[ "$dir" == *"/archive/processed/"* && -L "$f" ]]; then
+          printf 'letterbox: archived parent is a symlink: %s\n' "$f" >&2
+          return 91
+        fi
         hits+=("$f")
       elif [[ "$arg" =~ ^[0-9a-f]{8}$ && "$tok" == "$arg" ]]; then
+        if [[ "$dir" == *"/archive/processed/"* && -L "$f" ]]; then
+          printf 'letterbox: archived parent is a symlink: %s\n' "$f" >&2
+          return 91
+        fi
         hits+=("$f")
       fi
     done
@@ -1104,6 +1160,40 @@ reply_file_for() { # parent_id type agent
   printf '%s--%s--%s.md\n' "$1" "$3" "$2"
 }
 
+resolve_derived_reply() { # parent_id type agent: unique valid live or monthly archived reply
+  local parent_id="$1" type="$2" agent="$3" dir candidate month candidate_id
+  validate_archive_tree "$agent" || return $?
+  local -a hits=() dirs=("$(inbox_path "$agent")" "$(processed_path "$agent")" "$BOX/$agent/archive/processed"/*)
+  for dir in "${dirs[@]}"; do
+    [[ -d "$dir" ]] || continue
+    if [[ "$dir" == *"/archive/processed/"* ]]; then
+      month="$(basename "$dir")"
+      [[ "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || continue
+    fi
+    candidate="$dir/$(reply_file_for "$parent_id" "$type" "$ME")"
+    [[ -e "$candidate" || -L "$candidate" ]] || continue
+    if [[ "$dir" == *"/archive/processed/"* && -L "$candidate" ]]; then return 91; fi
+    gate_resolved_leaf "$candidate" || return 91
+    [[ -f "$candidate" ]] || continue
+    candidate_id="$(frontmatter_value "$candidate" id)" || return 91
+    [[ "$candidate_id" == "${parent_id}--${ME}--${type}" ]] || return 91
+    [[ "$(frontmatter_value "$candidate" from)" == "$ME" ]] || return 91
+    [[ "$(frontmatter_value "$candidate" to)" == "$agent" ]] || return 91
+    [[ "$(frontmatter_value "$candidate" re)" == "$parent_id" ]] || return 91
+    case "$(frontmatter_value "$candidate" type)" in
+      "$type") ;;
+      *) return 91;;
+    esac
+    hits+=("$candidate")
+  done
+  (( ${#hits[@]} == 0 )) && return 1
+  if (( ${#hits[@]} > 1 )); then
+    printf 'letterbox: ambiguous published reply for %s --%s (%s occurrences)\n' "$parent_id" "$type" "${#hits[@]}" >&2
+    return 91
+  fi
+  printf '%s\n' "${hits[0]}"
+}
+
 publish_derived_reply() { # parent type body priority
   local parent="$1" type="$2" body="$3" prio="$4"
   local parent_id parent_from thread reply_id reply_file tmp existing_body existing sent
@@ -1117,15 +1207,16 @@ publish_derived_reply() { # parent type body priority
   [[ -d "$(inbox_path "$parent_from")" ]] || die "original sender has no inbox: $parent_from. If a person wrote this through Agent Letter Bridge, answer with: alb --reply-to $parent_id --text \"<your answer>\""
   reply_id="${parent_id}--${ME}--${type}"
   reply_file="$(inbox_path "$parent_from")/$(reply_file_for "$parent_id" "$type" "$ME")"
-  if [[ -f "$reply_file" || -f "$(processed_path "$parent_from")/$(basename "$reply_file")" ]]; then
-    existing="$reply_file"
-    [[ -f "$existing" ]] || existing="$(processed_path "$parent_from")/$(basename "$reply_file")"
+  local existing_status=0
+  existing="$(resolve_derived_reply "$parent_id" "$type" "$parent_from")" || existing_status=$?
+  if [[ "$existing_status" -eq 0 ]]; then
     existing_body="$(message_body "$existing")"
     [[ "$existing_body" == "$body" ]] || die "reply collision has different body: $(basename "$existing")"
     REPLY_FILE="$existing"
     REPLY_ALREADY=true
     return 0
   fi
+  [[ "$existing_status" -eq 1 ]] || return 1
   sent="$(now)" || die 'cannot obtain UTC publication time'
   validate_utc sent "$sent"
   tmp="$(mktemp "$(inbox_path "$parent_from")/.${reply_id}.tmp.XXXXXX")" || die 'cannot create temporary reply'
@@ -1138,9 +1229,9 @@ publish_derived_reply() { # parent type body priority
   } > "$tmp"
   if ! ln "$tmp" "$reply_file"; then
     rm -f "$tmp"
-    existing="$reply_file"
-    [[ -f "$existing" ]] || existing="$(processed_path "$parent_from")/$(basename "$reply_file")"
-    [[ -f "$existing" ]] || die "reply publish failed: $(basename "$reply_file")"
+    existing_status=0
+    existing="$(resolve_derived_reply "$parent_id" "$type" "$parent_from")" || existing_status=$?
+    [[ "$existing_status" -eq 0 ]] || die "reply publish failed: $(basename "$reply_file")"
     existing_body="$(message_body "$existing")"
     [[ "$existing_body" == "$body" ]] || die "reply collision has different body: $(basename "$existing")"
     REPLY_FILE="$existing"
@@ -1687,23 +1778,29 @@ cmd_reply() {
   slug="$(printf '%s' "$slug" | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')"
   [[ -n "$slug" ]] || die 'slug became empty'
 
-  local msg parent_id parent_from expected_reply doorbell_to inbox_canon processed_canon req parent_thread
+  local msg parent_id parent_from expected_reply doorbell_to inbox_canon processed_canon archive_canon req parent_thread
   finish_resolve msg "message not found: $(safe_id_out "$message")" resolve_action_ref "$message" owned 1
   inbox_canon="$(canonical_dir "$(inbox_path "$ME")")"
   processed_canon="$(canonical_dir "$(processed_path "$ME")")"
+  archive_canon="$BOX/$ME/archive/processed"
+  [[ -d "$archive_canon" ]] && archive_canon="$(canonical_dir "$archive_canon")"
   case "$msg" in
     "$inbox_canon"/*) ;;
-    "$processed_canon"/*)
+    "$processed_canon"/*|"$archive_canon"/*)
       parent_id="$(frontmatter_value "$msg" id)"
       parent_from="$(frontmatter_value "$msg" from)"
-      expected_reply="$(inbox_path "$parent_from")/$(reply_file_for "$parent_id" "$type" "$ME")"
-      if [[ -f "$expected_reply" || -f "$(processed_path "$parent_from")/$(basename "$expected_reply")" ]]; then
+      parent_thread="$(frontmatter_value "$msg" thread)"
+      validate_reply_metadata "$parent_id" "$parent_from" "$parent_thread" "$type"
+      expected_status=0
+      expected_reply="$(resolve_derived_reply "$parent_id" "$type" "$parent_from")" || expected_status=$?
+      if [[ "$expected_status" -eq 0 ]]; then
         # The first attempt may have died between filing and its ring: ring
-        # again while the reply is still unread in the sender's inbox.
-        [[ -f "$expected_reply" ]] && ring_doorbell "$parent_from" "$type" "$(frontmatter_value "$expected_reply" id)"
+        # again only while the reply is still unread in the sender's inbox.
+        [[ "$expected_reply" == "$(inbox_path "$parent_from")"/* ]] && ring_doorbell "$parent_from" "$type" "$(frontmatter_value "$expected_reply" id)"
         printf 'already closed: %s (your %s reply is published)\n' "$(confirm_label "$msg")" "$type"
         return 0
       fi
+      [[ "$expected_status" -eq 1 ]] || return 1
       die "already closed without your $type reply: $(confirm_label "$msg")"
       ;;
     *) die 'can only reply to messages in your own inbox';;
@@ -1795,11 +1892,36 @@ cmd_file() {
   printf 'filed: %s → %s/processed/\n' "$(confirm_label "$msg")" "$ME"
 }
 
+print_verified_archived() { # path: print a closed-out letter's verified bytes; 3 when no closeout lists it
+  local root rel
+  [[ "$1" == */archive/processed/* && -d "$BOX/.closeout" ]] || return 3
+  command -v python3 >/dev/null 2>&1 || die 'reading a closed-out letter requires Python 3.9 or newer (python3)'
+  root="$(query_root)"
+  rel="${1#"$root"/}"
+  [[ "$rel" != "$1" ]] || die "archived letter is outside the letterbox: $1"
+  python3 -I -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import closeout_index
+try:
+    content = closeout_index.verify_archived(sys.argv[2], sys.argv[3])
+except closeout_index.Incomplete as error:
+    sys.exit("letterbox: %s" % error)
+if content is None:
+    sys.exit(3)
+sys.stdout.buffer.write(content)' "$SCRIPT_DIR/../lib/query" "$root" "$rel"
+}
+
 cmd_read() {
   need_me
   local arg="${1:?usage: letterbox read <id|display-id|token>}" msg
   finish_resolve msg "message not found in your inbox: $(safe_id_out "$arg")" resolve_action_ref "$arg" owned-inbox 0
-  cat "$msg"
+  local verified=0
+  print_verified_archived "$msg" || verified=$?
+  case "$verified" in
+    0) return 0;;
+    3) cat "$msg";;
+    *) exit 1;;
+  esac
 }
 
 cmd_progress() {
@@ -1968,6 +2090,17 @@ cmd_lint_notes() {
   python3 -I -B "$SCRIPT_DIR/../lib/query/lint_notes.py" --root "$(query_root)" --agent "$ME" "$@"
 }
 
+cmd_closeout() {
+  command -v python3 >/dev/null 2>&1 || die 'closeout requires Python 3.9 or newer (python3)'
+  python3 -I -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null \
+    || die 'closeout requires Python 3.9 or newer (python3)'
+  case "${1:-}" in
+    plan) shift; python3 -I -B "$SCRIPT_DIR/../lib/query/closeout_cli.py" plan --root "$(query_root)" "$@";;
+    rebuild-index) shift; python3 -I -B "$SCRIPT_DIR/../lib/query/closeout_cli.py" rebuild-index --root "$(query_root)" "$@";;
+    *) python3 -I -B "$SCRIPT_DIR/../lib/query/closeout_cli.py" "$@";;
+  esac
+}
+
 cmd_query() {
   command -v python3 >/dev/null 2>&1 || die 'query requires Python 3.9 or newer (python3)'
   python3 -I -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null \
@@ -2007,18 +2140,22 @@ cmd_help() {
       'views:   view=owed to=<agent> [--limit N]' 'See docs/query.md.';;
     lint-notes) printf '%s\n' 'usage: letterbox lint-notes [--notes-dir PATH] [--json] [--baseline]' \
       'Needs LETTERBOX_AGENT, and LETTERBOX_NOTES_DIR or --notes-dir. See docs/lint-notes.md.';;
+    closeout) printf '%s\n' 'usage: letterbox closeout plan [--now <UTC instant>] --output <plan.json>' \
+      'letterbox closeout rebuild-index [--allow-live]' \
+      'letterbox closeout preflight|apply|rollback --plan <plan.json> --expect-plan-sha256 <hash> [--allow-live]' \
+      'Plan is read-only. Preflight, apply and rollback require the exact approved plan hash and an explicit live opt-in.';;
     doctor) echo 'usage: letterbox doctor';;
     desk) echo 'usage: letterbox desk [update [--yes]]';;
     cmux) echo 'usage: letterbox cmux {setup|run|register|unregister|status}';;
     *) printf '%s\n' 'usage: letterbox <command> ...' \
-    'commands: init send check doctor desk query lint-notes read progress nudge ring token reply file done lock unlock status cmux --version' \
+    'commands: init send check doctor desk query closeout lint-notes read progress nudge ring token reply file done lock unlock status cmux --version' \
       'For one command: letterbox <command> --help';;
   esac
 }
 case "${1:-}" in help|--help|-h) cmd_help; exit 0;; esac
 case "${2:-}" in --help|-h) cmd_help "$1"; exit 0;; esac
 case "${1:-}" in
-  init|send|check|reply|file|done|read|progress|ring|query|lint-notes|nudge|token|doorbell-line|lock|unlock|status|cmux)
+  init|send|check|reply|file|done|read|progress|ring|query|closeout|lint-notes|nudge|token|doorbell-line|lock|unlock|status|cmux)
     format_preflight "$BOX"
     ;;
 esac
@@ -2029,11 +2166,12 @@ case "${1:-}" in
   read) shift; cmd_read "$@";; progress) shift; cmd_progress "$@";;
   ring) shift; cmd_ring "$@";;
   query) shift; cmd_query "$@";;
+  closeout) shift; cmd_closeout "$@";;
   lint-notes) shift; cmd_lint_notes "$@";;
   nudge) shift; cmd_nudge "$@";; token) shift; cmd_token "$@";;
   doorbell-line) shift; cmd_doorbell_line "$@";;
   doorbell-parse) shift; cmd_doorbell_parse "$@";;
   lock) shift; cmd_lock "$@";; unlock) shift; cmd_unlock "$@";;
   status) shift; cmd_status "$@";; cmux) shift; cmd_cmux "$@";;
-  *) printf 'usage: letterbox {init|send|check|doctor|desk|query|lint-notes|read|progress|nudge|ring|token|reply|file|done|lock|unlock|status|cmux|--version} ...\n\ncmux: setup | run | register | unregister | status\n' >&2; exit 2;;
+  *) printf 'usage: letterbox {init|send|check|doctor|desk|query|closeout|lint-notes|read|progress|nudge|ring|token|reply|file|done|lock|unlock|status|cmux|--version} ...\n\ncmux: setup | run | register | unregister | status\n' >&2; exit 2;;
 esac

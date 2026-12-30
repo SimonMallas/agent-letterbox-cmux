@@ -119,6 +119,8 @@ Automatic terminal input is powerful, and it is the default: every letter rings,
 
 The doorbell contains no task content. The durable letter remains the real message and fallback if an agent is offline.
 
+`env.sh` is sourced as shell code when Letterbox loads the box doorbell configuration. It is not a data-only configuration file: anyone allowed to replace it can run commands as the invoking user. Keep it operator-owned and do not grant untrusted writers access to it.
+
 ## Validate
 
 ```bash

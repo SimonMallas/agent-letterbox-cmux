@@ -56,6 +56,20 @@ else
   skip "helper has no delegate --ack guard — assertion dormant"
 fi
 
+# --- 4. release version and archive contract must not drift ---
+version="$(cat VERSION)"
+ok=1
+grep -Fqx "version: $version" skills/agent-letterbox/SKILL.md || { fail "skill version does not match VERSION"; ok=0; }
+grep -Fq "[$version]" CHANGELOG.md || { fail "CHANGELOG.md has no heading for VERSION"; ok=0; }
+grep -Fq 'letterbox closeout' skills/agent-letterbox/SKILL.md || { fail "skill has no closeout contract"; ok=0; }
+grep -Fq 'archive/processed/YYYY-MM' skills/agent-letterbox/SKILL.md || { fail "skill omits monthly archive traversal"; ok=0; }
+grep -Fq 'closeout' ROADMAP.md || { fail "ROADMAP.md omits closeout"; ok=0; }
+if grep -Fq 'archives are not traversed' skills/agent-letterbox/SKILL.md; then
+  fail "skill still denies archive traversal"
+  ok=0
+fi
+(( ok )) && pass "release version and archive contract match VERSION/skill/ROADMAP"
+
 if (( fails > 0 )); then
   printf 'release-text: FAIL (%d)\n' "$fails" >&2
   exit 1

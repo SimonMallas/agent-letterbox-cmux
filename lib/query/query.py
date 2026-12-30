@@ -24,6 +24,8 @@ from owed import owed_document
 from presentation import SCHEMA, document
 from scope import collect
 from selection import FilterError, parse_filters
+import closeout_index
+import closeout_owed
 
 
 class UsageError(ValueError):
@@ -62,8 +64,14 @@ def main(argv=None):
                 raise UsageError("invalid_now")
         elif args.limit is not None or args.now is not None:
             raise UsageError("option_needs_view")
+        closeout_evidence = {}
         try:
-            result = collect(args.root, args.participant, max_names=args.max_names)
+            if views and closeout_owed.available(args.root):
+                result, closeout_evidence = closeout_owed.live_scan(args.root, rules[0].value, args.max_names)
+            else:
+                result = collect(args.root, args.participant, max_names=args.max_names)
+        except closeout_index.Incomplete:
+            raise
         except ValueError:
             raise UsageError("invalid_scope") from None
         if views and rules[0].value not in result.participants:
@@ -72,9 +80,11 @@ def main(argv=None):
         if views:
             payload = owed_document(evaluate(result), args.root, rules[0].value,
                                     limit=20 if args.limit is None else args.limit, now=now)
+            if closeout_evidence:
+                payload["scope"] = dict(payload["scope"], closeout=closeout_evidence)
         else:
             payload = document(evaluate(result), rules, discovery=args.participant is None)
-    except (UsageError, FilterError) as error:
+    except (UsageError, FilterError, closeout_index.Incomplete) as error:
         payload = {"schema": SCHEMA, "complete": False, "error": str(error)}
     print(json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
     return 0 if payload["complete"] else 2

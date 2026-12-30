@@ -138,8 +138,7 @@ the only filter the view takes; the scan is always box-wide.
   transport receipts are consulted.
 - Scans cover direct `*.md` leaves in each participant's `inbox` and `processed`.
   `locks`, outbox drafts, and ordinary sidecars are not inbound letters.
-- **Archive traversal and an archive verb are not supported.** A participant's
-  `archive` entry makes either mode incomplete; its contents are not read.
+- Compatibility-v2 scans enumerate monthly `archive/processed/YYYY-MM` folders; strict-v1 keeps the existing `inbox`/`processed` scope. `view=owed` can use exact closeout ledgers for related archived rows; an exact archive-coverage mismatch selects the full archive scan and reports that fallback in scope. See [whole-thread closeout](closeout.md).
 - Header reads are bounded and stop at the closing delimiter. Both modes make
   best-effort checks for observed directory and leaf changes, including a second
   header read. Neither mode is an atomic snapshot, a global-absence proof, or a

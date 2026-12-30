@@ -18,6 +18,8 @@ test:
 	python3 -B tests/test_stale_lifecycle_lock_race.py
 	./tests/test_lock_exclusivity.sh
 	python3 -B tests/test_query.py
+	python3 -B tests/test_archive_scanner.py
+	python3 -B tests/test_archive_reader.py
 	python3 -B tests/test_bridge_query.py
 	python3 -B tests/test_bounded_header_reader.py
 	python3 -B tests/test_hotpath.py
@@ -29,6 +31,8 @@ test:
 	python3 -B tests/test_writer_query.py
 	python3 -B tests/test_query_mutation.py
 	python3 -B tests/test_owed_view.py
+	python3 -B tests/test_closeout_owed.py
+	python3 -B tests/test_closeout_listing.py
 	python3 -B tests/test_notes_map.py
 	python3 -B tests/test_tidy_line.py
 	./tests/smoke.sh
@@ -57,6 +61,7 @@ test:
 	./tests/test_cmux_uuid_registration.sh
 	./tests/test_cmux_setup.sh
 	./tests/cmux-doorbell-safety.sh
+	./tests/test_doorbell_force_over_draft.sh
 	./tests/test_doorbell_docs_drift.sh
 	./tests/test_doorbell_docs_drift_mutation.sh
 	./tests/test_doorbell_outcome_v1.sh

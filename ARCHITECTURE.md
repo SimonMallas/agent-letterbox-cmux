@@ -8,7 +8,7 @@ AI systems indexing the project.
 ## 1. What this is
 
 Agent Letterbox is durable mail between agents (and people) as plain files. Queryable Envelope Memory (QEM) is the
-read-only, exact-match query over those files' envelope headers. There is no server, no database, no embeddings,
+read-only, exact-match query over those files' envelope headers. There is no server, no database server, no embeddings,
 and no summarization, ranking, or interpretation: the correspondence is the memory, and the query never rewrites it.
 
 ## 2. The letter
@@ -38,8 +38,7 @@ deletes the temp and dies reporting a collision (that label covers any `ln` fail
 failed `ln` adopts the already-published file when its message body (the text after the closing `---`) matches;
 the original file — including its original `sent:` — is kept (idempotent re-publish by body, not by bytes).
 Lifecycle is movement, not mutation: `inbox/ → <agent>/processed/`. Letters are never edited; a correction is a new
-letter, which may annotate the one it replaces via the optional `supersedes:` field. An `archive/` directory is outside the query's scope: its presence makes a scan
-incomplete rather than being silently read.
+letter, which may annotate the one it replaces via the optional `supersedes:` field. Whole-thread closeout can move finished history into `archive/processed/YYYY-MM/` with a write-once manifest and disposable derived SQLite indexes. Owed queries use live folders plus related closeout rows; exact archive-coverage failures select the original full scan. See `docs/closeout.md`.
 
 ## 4. The query (two modes, both header-only, fail-closed)
 

@@ -2,7 +2,8 @@
 
 The caller supplies an authorized open root directory and explicit participants.
 No path-based reopening, body parsing after the frontmatter delimiter, or mutation.
-Archive layouts are unsupported and make the declared scan incomplete.
+Accepted monthly archives (archive/processed/YYYY-MM) are enumerated with
+exact archive locations; any other archive layout makes the scan incomplete.
 Observed stability is NOT an atomic snapshot.
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import Mapping
 from envelopes import HeaderError, MAX_HEADER, read_header
 
 PARTICIPANT = re.compile(r"[a-z][a-z0-9-]*")
+MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
 
@@ -248,11 +250,26 @@ class _Scanner:
     def participant(self, fd, ref, names):
         for name in ("inbox", "processed"):
             self.directory(fd, name, ref + "/" + name, self.leaves)
-        if "archive" in names:
-            self.issue(ref + "/archive", "unsupported_archive_layout")
+        if self.include_archive and "archive" in names:
+            self.directory(fd, "archive", ref + "/archive", self.archive_root)
+
+    def archive_root(self, fd, ref, names):
+        for name in names:
+            if name == "processed":
+                self.directory(fd, name, ref + "/processed", self.archive_months)
+            else:
+                self.issue(ref + "/" + name, "unsupported_archive_layout")
+
+    def archive_months(self, fd, ref, names):
+        self.archive_seen = True
+        for name in names:
+            if MONTH.fullmatch(name):
+                self.directory(fd, name, ref + "/" + name, self.leaves)
+            else:
+                self.issue(ref + "/" + name, "unsupported_archive_layout")
 
 
-def scan(root_fd, participants, *, max_names=100000):
+def scan(root_fd, participants, *, max_names=100000, include_archive=True):
     """Enumerate full declared scope, preserving occurrence and issue accounting.
 
     Every encountered .md name in supported leaf directories becomes one Entry,
@@ -263,7 +280,9 @@ def scan(root_fd, participants, *, max_names=100000):
     max_names bounds each directory listing (plus one accounted overflow name).
     Results may be partial: ANY error/truncation denies complete. Callers must not
     derive answered=no/head=yes from an incomplete scan. No selection filters or
-    graph verdicts are implemented here. Caller retains ownership of root_fd.
+    graph verdicts are implemented here. Monthly archives are included by default;
+    include_archive=False restricts the scan to live folders. Caller retains
+    ownership of root_fd.
     """
     if isinstance(participants, str):
         raise ValueError("participants must be an explicit collection")
@@ -275,6 +294,7 @@ def scan(root_fd, participants, *, max_names=100000):
     if not isinstance(max_names, int) or isinstance(max_names, bool) or max_names < 1:
         raise ValueError("invalid enumeration limit")
     scanner = _Scanner(max_names)
+    scanner.include_archive = include_archive
     fd = os.dup(root_fd)
     try:
         initial = os.fstat(fd)
@@ -286,4 +306,9 @@ def scan(root_fd, participants, *, max_names=100000):
             scanner.issue(".", "root_changed")
     finally:
         os.close(fd)
-    return Scan(names, tuple(scanner.entries), tuple(scanner.issues))
+    patterns = ("inbox", "processed")
+    if getattr(scanner, "archive_seen", False) or any(
+            "/archive/processed/" in entry.location for entry in scanner.entries):
+        patterns = patterns + ("archive/processed/YYYY-MM",)
+    return Scan(names, tuple(scanner.entries), tuple(scanner.issues),
+                folder_patterns=patterns)

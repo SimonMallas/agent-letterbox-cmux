@@ -140,7 +140,16 @@ bounded_cmd "$bound_s" cmux notify --title "letterbox → $to" --body "$notify_b
 # agent's own check then warns.
 if [[ "${LETTERBOX_CMUX_SUBMIT:-1}" != 0 ]]; then
   send_ec=0
-  bounded_cmd "$bound_s" cmux send --surface "$surface" "$line" || send_ec=$?
+  send_err="$(bounded_cmd "$bound_s" cmux send --surface "$surface" "$line" 2>&1 >/dev/null)" || send_ec=$?
+  if [[ "$send_ec" -ne 0 && "$send_ec" -ne 124 && "$send_err" == *"holds text"* ]]; then
+    # cmux refuses to type over a draft, and counts an agent's own greyed
+    # suggestion or a queued message as one. The doorbell rings over a draft
+    # by design (above). An open question or permission dialog stays refused.
+    send_ec=0
+    bounded_cmd "$bound_s" cmux send --force --surface "$surface" "$line" || send_ec=$?
+  elif [[ -n "$send_err" ]]; then
+    printf '%s\n' "$send_err" >&2
+  fi
   if [[ "$send_ec" -ne 0 ]]; then
     if [[ "$send_ec" -eq 124 ]]; then
       # Text step started; bytes may or may not have been injected.

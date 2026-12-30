@@ -13,7 +13,7 @@ import format_gate
 from scanner import DIR_FLAGS, PARTICIPANT, Scan, ScopeIssue, _Scanner, _identity, _signature, scan
 
 
-def collect(root, participants=None, *, max_names=100000):
+def collect(root, participants=None, *, max_names=100000, include_archive=True):
     if (not isinstance(root, str) or not os.path.isabs(root) or "\0" in root
             or any(p in (".", "..") for p in root.split("/"))):
         raise ValueError("invalid_root")
@@ -56,7 +56,7 @@ def collect(root, participants=None, *, max_names=100000):
             # Every matching name is a candidate, even a symlink/non-directory:
             # scan must refuse those rather than silently hiding a possible seat.
             declared = tuple(n for n in before_names if PARTICIPANT.fullmatch(n) and n != "locks")
-        result = scan(root_fd, declared, max_names=max_names)
+        result = scan(root_fd, declared, max_names=max_names, include_archive=include_archive)
         if participants is None and before_names != observer.names(root_fd, "."):
             observer.issue(".", "participant_discovery_changed")
         if _signature(initial) != _signature(os.fstat(root_fd)):

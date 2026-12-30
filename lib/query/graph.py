@@ -6,6 +6,7 @@ can prevent a negative claim without becoming a structural edge itself.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 
@@ -101,9 +102,15 @@ def _identity_reason(record):
     return "unresolved_identity"
 
 
+ARCHIVE_MONTH = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])")
+
+
 def _filed(location):
     parts = location.split("/")
-    return len(parts) == 2 and parts[1] == "processed"
+    if len(parts) == 2:
+        return parts[1] == "processed"
+    return (len(parts) == 4 and parts[1] == "archive" and parts[2] == "processed"
+            and ARCHIVE_MONTH.fullmatch(parts[3]) is not None)
 
 
 def evaluate(scan):
